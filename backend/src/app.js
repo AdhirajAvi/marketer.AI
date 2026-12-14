@@ -8,6 +8,7 @@ import morgan from "morgan";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { notFound } from "./middleware/notFound.js";
+import authRoutes from "./routes/authRoutes.js";
 
 const app = express();
 
@@ -42,6 +43,21 @@ const apiLimiter = rateLimit({
   },
 });
 app.use("/api", apiLimiter);
+
+// Stricter rate limit on authentication endpoints to mitigate brute-force attempts
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many authentication attempts, please try again later.",
+  },
+});
+
+// Routes
+app.use("/api/auth", authLimiter, authRoutes);
 
 // Health check route
 app.get("/api/health", (_req, res) => {
