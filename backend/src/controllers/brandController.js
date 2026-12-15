@@ -1,4 +1,6 @@
 import { Brand } from "../models/Brand.js";
+import { Campaign } from "../models/Campaign.js";
+import { GeneratedPost } from "../models/GeneratedPost.js";
 import { ApiError } from "../utils/ApiError.js";
 
 const ALLOWED_BRAND_FIELDS = [
@@ -113,7 +115,11 @@ export const deleteBrand = async (req, res, next) => {
       throw new ApiError(404, "Brand not found");
     }
 
-    // Cascade delete for campaigns & generated posts will be wired here in Features 4 & 5
+    // Cascade delete associated campaigns and generated posts
+    await Promise.all([
+      Campaign.deleteMany({ brandId: brand._id, userId: req.user._id }),
+      GeneratedPost.deleteMany({ brandId: brand._id, userId: req.user._id }),
+    ]);
 
     res.status(200).json({
       success: true,
