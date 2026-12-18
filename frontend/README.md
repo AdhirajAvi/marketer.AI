@@ -1,8 +1,8 @@
-# BrandForge AI — Frontend (Minimal Phase 2 UI)
+# BrandForge AI — Frontend (Phase 3 UI)
 
 Minimal React + Vite + Tailwind CSS frontend connected to the Express backend (`http://localhost:5000/api`).
 
-> **Scope**: Covers authentication, brand management, and campaign drafts. AI post generation connects in Phase 3.
+> **Scope**: Covers authentication, brand management, campaign creation, AI post generation, platform tabs, inline post editing, approval/rejection, single-post regeneration, and clipboard copy.
 
 ---
 
@@ -52,6 +52,15 @@ For simplicity in this learning/intermediate build, the JWT is stored in `localS
 - [ ] **Create Brand (`/brands/new`)**: Adding tags (`tone`, `preferredCTA`, `avoidWords`) and `previousPosts` saves and redirects to `/dashboard`.
 - [ ] **Edit Brand (`/brands/:id/edit`)**: Updates brand fields and redirects to `/dashboard` with fresh data.
 - [ ] **Delete Brand**: Shows confirmation warning about cascade-deleting campaigns, deletes brand, and updates both Brands and Campaigns lists.
-- [ ] **Create Campaign (`/campaigns/new`)**: Selects brand, shows character count, shows disabled `"Coming in Phase 3"` button, saves draft, and redirects to `/campaigns/:id`.
-- [ ] **Campaign Detail (`/campaigns/:id`)**: Shows title, brand, status (`draft`), blog content, Phase 3 placeholder box, and Delete button.
+- [ ] **Create Campaign (`/campaigns/new`)**: Selects brand, shows character count, supports **Save Draft** and **Save & Generate Posts** (spinner + `"This can take up to a minute"`), and redirects to `/campaigns/:id` on both success and generation failure.
+- [ ] **Campaign Detail (`/campaigns/:id`)**:
+  - `draft` / `failed`: shows **Generate Posts** / **Retry Generation** button and readable `409`/`502`/`503`/`504` errors.
+  - `processing`: shows processing message and **Refresh** button.
+  - `completed`: shows 10 generated posts in platform tabs (`All`, `LinkedIn`, `Instagram`, `X`, `Facebook`) with per-tab counts.
+- [ ] **Post Card Actions**:
+  - **Edit**: inline edit of `content`, `hashtags`, and `cta` (`platform` not editable), showing backend validation errors if invalid.
+  - **Approve / Reject**: updates status badge (`pending` / `approved` / `rejected`).
+  - **Regenerate**: shows `"N attempts left"` (max 3), spins only that card, resets status to `pending`, and disables at `0`.
+  - **Copy**: copies post content + hashtags with `"Copied"` feedback.
+- [ ] **Two-User Isolation**: User B opening `/campaigns/:id` for User A's campaign sees `404 Campaign not found` (and gets `404` on `/api/campaigns/:id/posts` and `/api/posts/:id`).
 - [ ] **Logout & 401**: Clicking Logout clears token and redirects to `/`; clearing/corrupting token triggers `401` redirect to `/login`.

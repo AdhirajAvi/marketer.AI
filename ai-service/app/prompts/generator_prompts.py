@@ -1,6 +1,6 @@
 from app.schemas.blog import BlogInput
 from app.schemas.brand import BrandProfile
-from app.schemas.post import REQUIRED_PLATFORM_COUNTS
+from app.schemas.post import REQUIRED_PLATFORM_COUNTS, Platform, SocialPost
 
 SYSTEM_PROMPT = """
 You are BrandForge AI, an expert brand-voice content strategist and social media copywriter.
@@ -55,4 +55,62 @@ Content:
 {blog.content}
 
 Generate the structured blog summary and all 10 platform-specific social media posts now.
+""".strip()
+
+
+REGENERATE_SYSTEM_PROMPT = """
+You are BrandForge AI, an expert brand-voice social media copywriter.
+
+Your task is to rewrite ONE social media post for a specific platform based on the source blog, the brand's voice, the current post, and any optional user instruction.
+
+Strict Rules:
+- FAITHFULNESS: Stay strictly faithful to the source blog. Never invent statistics, research findings, or facts not present in the blog.
+- BRAND VOICE: Match the brand's tone, writing style, target audience, and guidelines.
+- AVOID WORDS: NEVER use any word or phrase listed in the brand's "Words to Avoid" list (case-insensitive).
+- PLATFORM MATCH: Keep the exact requested platform and tailor the length/format to it (e.g., X under 280 characters including hashtags/CTA).
+- FRESH ANGLE: Improve or vary the angle from the current post while honoring the user's instruction if provided.
+- OUTPUT FORMAT: Return valid JSON matching the SocialPost schema.
+""".strip()
+
+
+def build_regeneration_prompt(
+    brand: BrandProfile,
+    blog: BlogInput,
+    platform: Platform,
+    current_post: SocialPost,
+    instruction: str | None = None,
+) -> str:
+    """Build a focused prompt to regenerate a single social media post."""
+    avoid_words_text = ", ".join(brand.avoid_words) if brand.avoid_words else "None"
+    guidelines_text = brand.guidelines.strip() if brand.guidelines else "None provided"
+    instruction_text = instruction.strip() if instruction and instruction.strip() else "Give it a fresh, stronger angle while staying faithful to the blog."
+
+    return f"""
+=== BRAND PROFILE ===
+Brand Name: {brand.brand_name}
+Description: {brand.description}
+Industry: {brand.industry}
+Target Audience: {brand.target_audience}
+Preferred Tone: {", ".join(brand.tone)}
+Writing Style: {brand.writing_style}
+Preferred CTAs: {", ".join(brand.preferred_cta)}
+Words to Avoid (STRICTLY FORBIDDEN): {avoid_words_text}
+Additional Guidelines: {guidelines_text}
+
+=== SOURCE BLOG ===
+Title: {blog.title}
+
+Content:
+{blog.content}
+
+=== CURRENT POST TO REGENERATE ===
+Target Platform (MUST MATCH): {platform}
+Current Content: {current_post.content}
+Current Hashtags: {", ".join(current_post.hashtags) if current_post.hashtags else "None"}
+Current CTA: {current_post.cta}
+
+=== USER INSTRUCTION ===
+{instruction_text}
+
+Generate the single regenerated {platform} post now.
 """.strip()

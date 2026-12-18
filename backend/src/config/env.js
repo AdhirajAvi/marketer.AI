@@ -17,4 +17,7 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
   corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
+  aiServiceUrl: process.env.AI_SERVICE_URL || "http://localhost:8000",
+  aiServiceKey: process.env.AI_SERVICE_KEY || "",
+  aiServiceTimeoutMs: Number(process.env.AI_SERVICE_TIMEOUT_MS) || 120000,
 };

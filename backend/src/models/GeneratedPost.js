@@ -53,6 +53,15 @@ const generatedPostSchema = new mongoose.Schema(
       },
       default: "pending",
     },
+    regenerationCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    isRegenerating: {
+      type: Boolean,
+      default: false,
+    },
     evaluation: {
       type: mongoose.Schema.Types.Mixed,
       default: {},

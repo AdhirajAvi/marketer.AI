@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import ErrorMessage from "../components/ErrorMessage";
 import Spinner from "../components/Spinner";
 import { useFetch } from "../hooks/useFetch";
+import { formatApiError, formatGenerateError } from "../utils/apiErrors";
 
 export default function CampaignCreate() {
   const navigate = useNavigate();
+  const formRef = useRef(null);
   const { data: brandsData, loading: brandsLoading, error: brandsError } = useFetch("/brands");
   const brands = brandsData?.brands || [];
 
@@ -14,6 +16,7 @@ export default function CampaignCreate() {
   const [title, setTitle] = useState("");
   const [blogContent, setBlogContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState(null);
 
   // Preselect the first brand once loaded
@@ -33,12 +36,40 @@ export default function CampaignCreate() {
       const created = res.data.data.campaign;
       navigate(`/campaigns/${created._id}`);
     } catch (err) {
-      setError({
-        message: err.response?.data?.message || "Failed to create campaign",
-        errors: err.response?.data?.errors || [],
-      });
+      setError(formatApiError(err, "Failed to create campaign"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveAndGenerate = async () => {
+    if (formRef.current && !formRef.current.reportValidity()) {
+      return;
+    }
+
+    setGenerating(true);
+    setError(null);
+
+    let created;
+    try {
+      const res = await api.post("/campaigns", { brandId, title, blogContent });
+      created = res.data.data.campaign;
+    } catch (err) {
+      setError(formatApiError(err, "Failed to create campaign"));
+      setGenerating(false);
+      return;
+    }
+
+    try {
+      await api.post(`/campaigns/${created._id}/generate`);
+      navigate(`/campaigns/${created._id}`);
+    } catch (genErr) {
+      // Campaign exists as "failed", so open its detail page and show the error there
+      navigate(`/campaigns/${created._id}`, {
+        state: { generateError: formatGenerateError(genErr) },
+      });
+    } finally {
+      setGenerating(false);
     }
   };
 
@@ -65,7 +96,7 @@ export default function CampaignCreate() {
           </Link>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
           <ErrorMessage error={error} />
 
           <div>
@@ -114,14 +145,18 @@ export default function CampaignCreate() {
             />
           </div>
 
+          {generating && (
+            <Spinner label="Generating 10 social posts... This can take up to a minute." />
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <button
               type="button"
-              disabled
-              title="AI post generation connects in Phase 3"
-              className="px-4 py-2 rounded-md border border-slate-300 bg-slate-100 text-sm font-medium text-slate-400 cursor-not-allowed"
+              disabled={saving || generating}
+              onClick={handleSaveAndGenerate}
+              className="px-4 py-2 rounded-md bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
             >
-              Coming in Phase 3
+              {generating ? "Generating..." : "Save & Generate Posts"}
             </button>
 
             <div className="flex items-center gap-2">
@@ -133,7 +168,7 @@ export default function CampaignCreate() {
               </Link>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || generating}
                 className="px-5 py-2 rounded-md bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
               >
                 {saving ? "Saving..." : "Save Draft"}

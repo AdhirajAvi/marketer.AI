@@ -11,6 +11,7 @@ import { notFound } from "./middleware/notFound.js";
 import authRoutes from "./routes/authRoutes.js";
 import brandRoutes from "./routes/brandRoutes.js";
 import campaignRoutes from "./routes/campaignRoutes.js";
+import postRoutes from "./routes/postRoutes.js";
 
 const app = express();
 
@@ -62,6 +63,7 @@ const authLimiter = rateLimit({
 app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/brands", brandRoutes);
 app.use("/api/campaigns", campaignRoutes);
+app.use("/api/posts", postRoutes);
 
 // Health check route
 app.get("/api/health", (_req, res) => {

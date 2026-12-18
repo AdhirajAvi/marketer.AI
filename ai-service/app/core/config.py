@@ -28,3 +28,14 @@ def get_gemini_model() -> str:
 def get_genai_client() -> genai.Client:
     """Create and return a configured Google GenAI client."""
     return genai.Client(api_key=get_gemini_api_key())
+
+
+def get_internal_api_key() -> str:
+    """Return the shared internal API key for backend-to-AI-service auth."""
+    key = os.getenv("AI_SERVICE_KEY")
+    if not key or key == "replace_with_shared_internal_secret":
+        raise ValueError(
+            "AI_SERVICE_KEY is missing or unset. "
+            "Set AI_SERVICE_KEY in ai-service/.env to match the Node backend."
+        )
+    return key
