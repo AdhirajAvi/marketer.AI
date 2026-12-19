@@ -2,6 +2,35 @@ from app.schemas.blog import BlogInput
 from app.schemas.brand import BrandProfile
 from app.schemas.post import REQUIRED_PLATFORM_COUNTS, Platform, SocialPost
 
+PLATFORM_STYLE_SPECS: dict[Platform, str] = {
+    "LinkedIn": (
+        "About 600 to 1300 characters. Short hook line first, then short paragraphs "
+        "separated by blank lines, one clear takeaway, CTA on the last line. "
+        "Professional, first-person or brand voice. 0 to 2 emojis. 3 to 5 hashtags at the end."
+    ),
+    "Instagram": (
+        "About 300 to 900 characters. Strong first line (it shows before \"more\"), "
+        "conversational, short lines with line breaks, a call to engage or visit. "
+        "2 to 5 emojis where the brand tone allows. 5 to 10 hashtags at the end."
+    ),
+    "X": (
+        "At most 280 characters INCLUDING hashtags and the CTA. "
+        "One idea, punchy opening, no filler. 0 to 1 emoji. 0 to 2 hashtags."
+    ),
+    "Facebook": (
+        "About 400 to 800 characters. Friendly, conversational, a short story or question "
+        "that invites comments, CTA near the end. 0 to 2 emojis. 1 to 3 hashtags."
+    ),
+}
+
+PLATFORM_PRECEDENCE_RULE = (
+    "Brand rules always win over platform defaults. Brand tone, writing style, "
+    "avoidWords, guidelines, preferred CTAs, and faithfulness to the blog override "
+    "the platform defaults. If the brand tone is formal or the brand avoids emojis, "
+    "use fewer or no emojis even where the platform default allows them. "
+    "The X limit of 280 characters is the one hard limit and is never relaxed."
+)
+
 SYSTEM_PROMPT = """
 You are BrandForge AI, an expert brand-voice content strategist and social media copywriter.
 
@@ -16,10 +45,10 @@ Strict Rules:
 - PREFERRED CTA: Use the brand's preferred CTAs naturally.
 - NO REPETITION: Give each of the 10 posts a distinct angle (e.g., main hook, specific insight, problem/solution, takeaway, practical tip).
 - PLATFORM DISTRIBUTION (EXACT):
-  - LinkedIn: 3 posts (insightful, structured, professional, 2-4 short paragraphs)
-  - Instagram: 2 posts (engaging hook, scannable, warm/visual framing, relevant hashtags)
-  - X: 3 posts (concise, punchy, under 280 characters including hashtags/CTA)
-  - Facebook: 2 posts (conversational, community-oriented, encourages discussion)
+  - LinkedIn: 3 posts
+  - Instagram: 2 posts
+  - X: 3 posts
+  - Facebook: 2 posts
 - OUTPUT FORMAT: Return valid JSON matching the requested schema. Return hashtags without the '#' symbol or consistently formatted strings.
 """.strip()
 
@@ -30,6 +59,10 @@ def build_generation_prompt(brand: BrandProfile, blog: BlogInput) -> str:
     guidelines_text = brand.guidelines.strip() if brand.guidelines else "None provided"
     distribution_text = ", ".join(
         f"{platform}: {count}" for platform, count in REQUIRED_PLATFORM_COUNTS.items()
+    )
+    platform_style_text = "\n".join(
+        f"- {platform}: {PLATFORM_STYLE_SPECS[platform]}"
+        for platform in REQUIRED_PLATFORM_COUNTS
     )
 
     return f"""
@@ -47,6 +80,12 @@ Additional Guidelines: {guidelines_text}
 === REQUIRED OUTPUT DISTRIBUTION ===
 Total Posts: {sum(REQUIRED_PLATFORM_COUNTS.values())}
 Breakdown: {distribution_text}
+
+=== PLATFORM STYLE ===
+Apply the matching spec below to every post generated for that platform:
+{platform_style_text}
+
+Precedence: {PLATFORM_PRECEDENCE_RULE}
 
 === SOURCE BLOG ===
 Title: {blog.title}
@@ -67,7 +106,7 @@ Strict Rules:
 - FAITHFULNESS: Stay strictly faithful to the source blog. Never invent statistics, research findings, or facts not present in the blog.
 - BRAND VOICE: Match the brand's tone, writing style, target audience, and guidelines.
 - AVOID WORDS: NEVER use any word or phrase listed in the brand's "Words to Avoid" list (case-insensitive).
-- PLATFORM MATCH: Keep the exact requested platform and tailor the length/format to it (e.g., X under 280 characters including hashtags/CTA).
+- PLATFORM MATCH: Keep the exact requested platform and tailor the length/format to its platform style spec.
 - FRESH ANGLE: Improve or vary the angle from the current post while honoring the user's instruction if provided.
 - OUTPUT FORMAT: Return valid JSON matching the SocialPost schema.
 """.strip()
@@ -102,6 +141,11 @@ Title: {blog.title}
 
 Content:
 {blog.content}
+
+=== PLATFORM STYLE ===
+{platform}: {PLATFORM_STYLE_SPECS[platform]}
+
+Precedence: {PLATFORM_PRECEDENCE_RULE}
 
 === CURRENT POST TO REGENERATE ===
 Target Platform (MUST MATCH): {platform}

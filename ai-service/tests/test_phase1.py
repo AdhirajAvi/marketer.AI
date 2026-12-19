@@ -2,7 +2,12 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.prompts.generator_prompts import build_generation_prompt
+from app.prompts.generator_prompts import (
+    PLATFORM_PRECEDENCE_RULE,
+    PLATFORM_STYLE_SPECS,
+    build_generation_prompt,
+    build_regeneration_prompt,
+)
 from app.schemas.blog import BlogInput, BlogSummary
 from app.schemas.brand import BrandProfile
 from app.schemas.post import GeneratedPostsResponse, SocialPost
@@ -104,6 +109,55 @@ class TestPhase1SchemasAndHelpers(unittest.TestCase):
         violations = find_avoid_word_violations(response, ["Miracle", "Revolutionary"])
         self.assertEqual(len(violations), 1)
         self.assertIn("Miracle", violations[0])
+
+    def test_platform_style_specs_has_exact_four_keys(self) -> None:
+        self.assertEqual(
+            set(PLATFORM_STYLE_SPECS.keys()),
+            {"LinkedIn", "Instagram", "X", "Facebook"},
+        )
+
+    def test_generation_prompt_contains_each_platform_spec_once(self) -> None:
+        brand = BrandProfile(
+            brandName="MediCare AI",
+            description="Healthcare AI",
+            industry="Healthcare",
+            targetAudience="Doctors",
+            tone=["Professional"],
+            writingStyle="Short sentences",
+            preferredCTA=["Learn More"],
+        )
+        blog = BlogInput(title="AI in Clinics", content="AI helps doctors.")
+        prompt = build_generation_prompt(brand, blog)
+        for platform, spec in PLATFORM_STYLE_SPECS.items():
+            self.assertEqual(
+                prompt.count(spec),
+                1,
+                f"Expected {platform} spec to appear exactly once.",
+            )
+        self.assertIn(PLATFORM_PRECEDENCE_RULE, prompt)
+
+    def test_regenerate_prompt_for_x_contains_only_x_spec(self) -> None:
+        brand = BrandProfile(
+            brandName="MediCare AI",
+            description="Healthcare AI",
+            industry="Healthcare",
+            targetAudience="Doctors",
+            tone=["Professional"],
+            writingStyle="Short sentences",
+            preferredCTA=["Learn More"],
+        )
+        blog = BlogInput(title="AI in Clinics", content="AI helps doctors.")
+        current_post = SocialPost(
+            platform="X",
+            content="Short AI update for clinics.",
+            hashtags=["AI"],
+            cta="Learn More",
+        )
+        prompt = build_regeneration_prompt(brand, blog, "X", current_post)
+        self.assertEqual(prompt.count(PLATFORM_STYLE_SPECS["X"]), 1)
+        for platform in ("LinkedIn", "Instagram", "Facebook"):
+            self.assertNotIn(PLATFORM_STYLE_SPECS[platform], prompt)
+        self.assertIn(PLATFORM_PRECEDENCE_RULE, prompt)
 
 
 if __name__ == "__main__":
