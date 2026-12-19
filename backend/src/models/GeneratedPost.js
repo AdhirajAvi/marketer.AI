@@ -1,8 +1,6 @@
 import mongoose from "mongoose";
 import { PLATFORMS } from "./Brand.js";
 
-export const POST_STATUSES = ["pending", "approved", "rejected"];
-
 const generatedPostSchema = new mongoose.Schema(
   {
     campaignId: {
@@ -44,14 +42,6 @@ const generatedPostSchema = new mongoose.Schema(
       type: String,
       required: [true, "CTA is required"],
       trim: true,
-    },
-    status: {
-      type: String,
-      enum: {
-        values: POST_STATUSES,
-        message: "Status must be pending, approved, or rejected",
-      },
-      default: "pending",
     },
     regenerationCount: {
       type: Number,

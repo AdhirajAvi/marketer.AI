@@ -2,7 +2,7 @@
 
 Minimal React + Vite + Tailwind CSS frontend connected to the Express backend (`http://localhost:5000/api`).
 
-> **Scope**: Covers authentication, brand management, campaign creation, AI post generation, platform tabs, inline post editing, approval/rejection, single-post regeneration, and clipboard copy.
+> **Scope**: Covers authentication, brand management, campaign creation, AI post generation, platform tabs, inline post editing, single-post regeneration, and clipboard copy.
 
 ---
 
@@ -59,8 +59,7 @@ For simplicity in this learning/intermediate build, the JWT is stored in `localS
   - `completed`: shows 10 generated posts in platform tabs (`All`, `LinkedIn`, `Instagram`, `X`, `Facebook`) with per-tab counts.
 - [ ] **Post Card Actions**:
   - **Edit**: inline edit of `content`, `hashtags`, and `cta` (`platform` not editable), showing backend validation errors if invalid.
-  - **Approve / Reject**: updates status badge (`pending` / `approved` / `rejected`).
-  - **Regenerate**: shows `"N attempts left"` (max 3), spins only that card, resets status to `pending`, and disables at `0`.
+  - **Regenerate**: shows `"N attempts left"` (max 3), spins only that card, and disables at `0`.
   - **Copy**: copies post content + hashtags with `"Copied"` feedback.
 - [ ] **Two-User Isolation**: User B opening `/campaigns/:id` for User A's campaign sees `404 Campaign not found` (and gets `404` on `/api/campaigns/:id/posts` and `/api/posts/:id`).
 - [ ] **Logout & 401**: Clicking Logout clears token and redirects to `/`; clearing/corrupting token triggers `401` redirect to `/login`.

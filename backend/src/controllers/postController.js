@@ -7,7 +7,7 @@ import { ApiError } from "../utils/ApiError.js";
 const MAX_REGENERATIONS = 3;
 const ALLOWED_POST_UPDATE_FIELDS = ["content", "hashtags", "cta"];
 
-// Whitelist editable fields so platform, status, userId, and counts cannot be mass-assigned
+// Whitelist editable fields so platform, userId, and counts cannot be mass-assigned
 function pickAllowedPostFields(body) {
   const updates = {};
   for (const field of ALLOWED_POST_UPDATE_FIELDS) {
@@ -62,28 +62,6 @@ export const updatePost = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: "Post updated successfully",
-      data: { post },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export const updatePostStatus = async (req, res, next) => {
-  try {
-    const post = await GeneratedPost.findOneAndUpdate(
-      { _id: req.params.id, userId: req.user._id },
-      { $set: { status: req.body.status } },
-      { new: true, runValidators: true }
-    );
-
-    if (!post) {
-      throw new ApiError(404, "Post not found");
-    }
-
-    res.status(200).json({
-      success: true,
-      message: "Post status updated successfully",
       data: { post },
     });
   } catch (error) {
@@ -169,7 +147,6 @@ export const regeneratePost = async (req, res, next) => {
               ? regenerated.hashtags.map((tag) => String(tag).trim()).filter(Boolean)
               : [],
             cta: regenerated.cta.trim(),
-            status: "pending",
             isRegenerating: false,
           },
         },

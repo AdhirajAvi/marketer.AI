@@ -1,5 +1,4 @@
 import { body, param } from "express-validator";
-import { POST_STATUSES } from "../models/GeneratedPost.js";
 
 export const postIdValidator = [
   param("id").isMongoId().withMessage("Invalid post ID"),
@@ -31,15 +30,6 @@ export const updatePostValidator = [
     .trim()
     .isLength({ min: 1, max: 100 })
     .withMessage("Each hashtag must be 1 to 100 characters"),
-];
-
-export const updatePostStatusValidator = [
-  body("status")
-    .trim()
-    .notEmpty()
-    .withMessage("Status is required")
-    .isIn(POST_STATUSES)
-    .withMessage("Status must be pending, approved, or rejected"),
 ];
 
 export const regeneratePostValidator = [
