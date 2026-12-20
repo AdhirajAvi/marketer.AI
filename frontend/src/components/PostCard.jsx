@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { Check, Copy, Pencil, RefreshCw, X } from "lucide-react";
+import { Check, Copy, Pencil, RefreshCw, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import api from "../api/axios";
 import ErrorMessage from "./ErrorMessage";
 import { formatApiError, formatGenerateError } from "../utils/apiErrors";
 
 const MAX_REGENERATIONS = 3;
+
+const STATUS_STYLES = {
+  pending: "bg-amber-50 text-amber-800 border-amber-200",
+  approved: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  rejected: "bg-red-50 text-red-700 border-red-200",
+};
 
 export default function PostCard({ post, onPostUpdated }) {
   const [editing, setEditing] = useState(false);
@@ -16,6 +22,7 @@ export default function PostCard({ post, onPostUpdated }) {
 
   const [saving, setSaving] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [copied, setCopied] = useState(false);
   const [cardError, setCardError] = useState(null);
 
@@ -23,7 +30,9 @@ export default function PostCard({ post, onPostUpdated }) {
     0,
     MAX_REGENERATIONS - (post.regenerationCount || 0)
   );
-  const busy = saving || regenerating;
+  const busy = saving || regenerating || updatingStatus;
+  const statusStyle =
+    STATUS_STYLES[post.status] || "bg-slate-100 text-slate-700 border-slate-200";
 
   const startEdit = () => {
     setContent(post.content);
@@ -51,6 +60,19 @@ export default function PostCard({ post, onPostUpdated }) {
       setCardError(formatApiError(err, "Failed to update post"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleStatusChange = async (newStatus) => {
+    setUpdatingStatus(true);
+    setCardError(null);
+    try {
+      await api.patch(`/posts/${post._id}/status`, { status: newStatus });
+      await onPostUpdated?.();
+    } catch (err) {
+      setCardError(formatApiError(err, "Failed to update post status"));
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
@@ -88,9 +110,16 @@ export default function PostCard({ post, onPostUpdated }) {
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="px-2.5 py-0.5 rounded-md bg-slate-900 text-white text-xs font-medium">
-          {post.platform}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="px-2.5 py-0.5 rounded-md bg-slate-900 text-white text-xs font-medium">
+            {post.platform}
+          </span>
+          <span
+            className={`px-2.5 py-0.5 rounded-full border text-xs font-medium capitalize ${statusStyle}`}
+          >
+            {post.status}
+          </span>
+        </div>
 
         <span className="text-xs text-slate-500">
           {attemptsLeft} {attemptsLeft === 1 ? "attempt" : "attempts"} left
@@ -207,6 +236,26 @@ export default function PostCard({ post, onPostUpdated }) {
                 className={`w-3.5 h-3.5 ${regenerating ? "animate-spin" : ""}`}
               />
               {regenerating ? "Regenerating..." : "Regenerate"}
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || post.status === "approved"}
+              onClick={() => handleStatusChange("approved")}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+            >
+              <ThumbsUp className="w-3.5 h-3.5" />
+              Approve
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || post.status === "rejected"}
+              onClick={() => handleStatusChange("rejected")}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+            >
+              <ThumbsDown className="w-3.5 h-3.5" />
+              Reject
             </button>
 
             <button

@@ -144,6 +144,7 @@ export const generateCampaignPosts = async (req, res, next) => {
           ? post.hashtags.map((tag) => String(tag).trim()).filter(Boolean)
           : [],
         cta: post.cta.trim(),
+        status: "pending",
         regenerationCount: 0,
       }));
 
