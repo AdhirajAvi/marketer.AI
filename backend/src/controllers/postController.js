@@ -1,7 +1,11 @@
 import { Brand } from "../models/Brand.js";
 import { Campaign } from "../models/Campaign.js";
 import { GeneratedPost } from "../models/GeneratedPost.js";
-import { regenerateSinglePost } from "../services/generationService.js";
+import {
+  deleteBrandData,
+  indexApprovedPost,
+  regenerateSinglePost,
+} from "../services/generationService.js";
 import { ApiError } from "../utils/ApiError.js";
 
 const MAX_REGENERATIONS = 3;
@@ -59,6 +63,17 @@ export const updatePost = async (req, res, next) => {
       throw new ApiError(404, "Post not found");
     }
 
+    if (post.status === "approved") {
+      try {
+        await indexApprovedPost(post);
+      } catch (ragError) {
+        console.warn(
+          "RAG index failed on approved post edit:",
+          ragError.statusCode || ragError.name
+        );
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: "Post updated successfully",
@@ -71,6 +86,15 @@ export const updatePost = async (req, res, next) => {
 
 export const updatePostStatus = async (req, res, next) => {
   try {
+    const existingPost = await GeneratedPost.findOne({
+      _id: req.params.id,
+      userId: req.user._id,
+    });
+
+    if (!existingPost) {
+      throw new ApiError(404, "Post not found");
+    }
+
     const post = await GeneratedPost.findOneAndUpdate(
       { _id: req.params.id, userId: req.user._id },
       { $set: { status: req.body.status } },
@@ -79,6 +103,26 @@ export const updatePostStatus = async (req, res, next) => {
 
     if (!post) {
       throw new ApiError(404, "Post not found");
+    }
+
+    if (post.status === "approved") {
+      try {
+        await indexApprovedPost(post);
+      } catch (ragError) {
+        console.warn(
+          "RAG index failed on post approve:",
+          ragError.statusCode || ragError.name
+        );
+      }
+    } else if (existingPost.status === "approved") {
+      try {
+        await deleteBrandData(post.brandId, { postId: String(post._id) });
+      } catch (ragError) {
+        console.warn(
+          "RAG delete failed on post status change:",
+          ragError.statusCode || ragError.name
+        );
+      }
     }
 
     res.status(200).json({
@@ -151,6 +195,7 @@ export const regeneratePost = async (req, res, next) => {
     }
 
     try {
+      const wasApproved = lockedPost.status === "approved";
       const aiData = await regenerateSinglePost(
         brand,
         campaign,
@@ -175,6 +220,19 @@ export const regeneratePost = async (req, res, next) => {
         },
         { new: true, runValidators: true }
       );
+
+      if (wasApproved && updatedPost) {
+        try {
+          await deleteBrandData(updatedPost.brandId, {
+            postId: String(updatedPost._id),
+          });
+        } catch (ragError) {
+          console.warn(
+            "RAG delete failed on approved post regenerate:",
+            ragError.statusCode || ragError.name
+          );
+        }
+      }
 
       res.status(200).json({
         success: true,

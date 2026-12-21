@@ -1,4 +1,4 @@
-import { postToAiService } from "../utils/aiClient.js";
+import { deleteFromAiService, postToAiService } from "../utils/aiClient.js";
 
 export function mapBrandToAiPayload(brand) {
   return {
@@ -16,6 +16,7 @@ export function mapBrandToAiPayload(brand) {
 
 export function generatePostsForCampaign(brand, campaign) {
   return postToAiService("/generate-content", {
+    brandId: String(brand._id),
     brand: mapBrandToAiPayload(brand),
     blog: {
       title: campaign.title,
@@ -26,6 +27,7 @@ export function generatePostsForCampaign(brand, campaign) {
 
 export function regenerateSinglePost(brand, campaign, post, instruction) {
   return postToAiService("/regenerate-post", {
+    brandId: String(brand._id),
     brand: mapBrandToAiPayload(brand),
     blog: {
       title: campaign.title,
@@ -40,4 +42,34 @@ export function regenerateSinglePost(brand, campaign, post, instruction) {
     },
     instruction: instruction || null,
   });
+}
+
+export function ingestBrandData(brand) {
+  const previousPosts = Array.isArray(brand.previousPosts)
+    ? brand.previousPosts.map(({ platform, content }) => ({
+        platform,
+        content,
+      }))
+    : [];
+
+  return postToAiService("/ingest-brand-data", {
+    brandId: String(brand._id),
+    guidelines: brand.guidelines || null,
+    previousPosts,
+  });
+}
+
+export function indexApprovedPost(post) {
+  return postToAiService("/index-approved-post", {
+    brandId: String(post.brandId),
+    campaignId: String(post.campaignId),
+    postId: String(post._id),
+    platform: post.platform,
+    content: post.content,
+  });
+}
+
+export function deleteBrandData(brandId, params = {}) {
+  const encodedBrandId = encodeURIComponent(String(brandId));
+  return deleteFromAiService(`/brand-data/${encodedBrandId}`, params);
 }

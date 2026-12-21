@@ -1,7 +1,10 @@
 import { Brand } from "../models/Brand.js";
 import { Campaign } from "../models/Campaign.js";
 import { GeneratedPost } from "../models/GeneratedPost.js";
-import { generatePostsForCampaign } from "../services/generationService.js";
+import {
+  deleteBrandData,
+  generatePostsForCampaign,
+} from "../services/generationService.js";
 import { ApiError } from "../utils/ApiError.js";
 
 export const createCampaign = async (req, res, next) => {
@@ -84,10 +87,27 @@ export const deleteCampaign = async (req, res, next) => {
       userId: req.user._id,
     });
 
-    res.status(200).json({
+    let warning;
+    try {
+      await deleteBrandData(campaign.brandId, {
+        campaignId: String(campaign._id),
+      });
+    } catch (ragError) {
+      console.warn(
+        "RAG delete failed on campaign delete:",
+        ragError.statusCode || ragError.name
+      );
+      warning =
+        "Campaign deleted, but vector store cleanup failed for its approved posts.";
+    }
+
+    const body = {
       success: true,
       message: "Campaign deleted successfully",
-    });
+    };
+    if (warning) body.warning = warning;
+
+    res.status(200).json(body);
   } catch (error) {
     next(error);
   }
