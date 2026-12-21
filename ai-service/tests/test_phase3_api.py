@@ -8,10 +8,12 @@ from pydantic import ValidationError
 from app.main import app
 from app.schemas.blog import BlogSummary
 from app.schemas.post import GeneratedPostsResponse, SocialPost
+from app.schemas.rag import BrandContext
 
 
 def _sample_payload() -> dict:
     return {
+        "brandId": "brand-test-1",
         "brand": {
             "brandName": "MediCare AI",
             "description": "An AI-powered healthcare technology company.",
@@ -86,8 +88,9 @@ class TestPhase3FastAPI(unittest.TestCase):
             )
         self.assertEqual(res.status_code, 422)
 
+    @patch("app.api.routes.retrieve_brand_context", return_value=BrandContext())
     @patch("app.api.routes.generate_social_posts")
-    def test_generate_content_success_with_violations(self, mock_gen) -> None:
+    def test_generate_content_success_with_violations(self, mock_gen, _mock_rag) -> None:
         mock_gen.return_value = _sample_result()
         with patch.dict(os.environ, {"AI_SERVICE_KEY": "test-secret"}):
             res = self.client.post(
@@ -102,8 +105,9 @@ class TestPhase3FastAPI(unittest.TestCase):
         self.assertIn("avoidWordViolations", data)
         self.assertTrue(len(data["avoidWordViolations"]) >= 1)
 
+    @patch("app.api.routes.retrieve_brand_context", return_value=BrandContext())
     @patch("app.api.routes.generate_social_posts")
-    def test_generate_content_retries_once_on_transient_error(self, mock_gen) -> None:
+    def test_generate_content_retries_once_on_transient_error(self, mock_gen, _mock_rag) -> None:
         mock_gen.side_effect = [ConnectionError("transient"), _sample_result()]
         with patch.dict(os.environ, {"AI_SERVICE_KEY": "test-secret"}):
             res = self.client.post(
@@ -114,8 +118,9 @@ class TestPhase3FastAPI(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(mock_gen.call_count, 2)
 
+    @patch("app.api.routes.retrieve_brand_context", return_value=BrandContext())
     @patch("app.api.routes.generate_social_posts")
-    def test_generate_content_timeout_returns_504(self, mock_gen) -> None:
+    def test_generate_content_timeout_returns_504(self, mock_gen, _mock_rag) -> None:
         mock_gen.side_effect = TimeoutError("timed out")
         with patch.dict(os.environ, {"AI_SERVICE_KEY": "test-secret"}):
             res = self.client.post(
@@ -126,8 +131,9 @@ class TestPhase3FastAPI(unittest.TestCase):
         self.assertEqual(res.status_code, 504)
         self.assertEqual(mock_gen.call_count, 2)
 
+    @patch("app.api.routes.retrieve_brand_context", return_value=BrandContext())
     @patch("app.api.routes.generate_social_posts")
-    def test_generate_content_invalid_llm_output_returns_502_without_retry(self, mock_gen) -> None:
+    def test_generate_content_invalid_llm_output_returns_502_without_retry(self, mock_gen, _mock_rag) -> None:
         try:
             BlogSummary(topic="", mainMessage="", keyPoints=[], targetAudience="", keyTakeaways=[])
         except ValidationError as err:
@@ -142,8 +148,9 @@ class TestPhase3FastAPI(unittest.TestCase):
         self.assertEqual(res.status_code, 502)
         self.assertEqual(mock_gen.call_count, 1)
 
+    @patch("app.api.routes.retrieve_brand_context", return_value=BrandContext())
     @patch("app.api.routes.regenerate_social_post")
-    def test_regenerate_post_success(self, mock_regen) -> None:
+    def test_regenerate_post_success(self, mock_regen, _mock_rag) -> None:
         mock_regen.return_value = SocialPost(
             platform="X",
             content="Fresh AI healthcare angle under 280 chars.",

@@ -11,6 +11,7 @@ from app.prompts.generator_prompts import (
 from app.schemas.blog import BlogInput
 from app.schemas.brand import BrandProfile
 from app.schemas.post import GeneratedPostsResponse, Platform, SocialPost
+from app.schemas.rag import BrandContext
 
 
 def find_post_avoid_word_violations(
@@ -56,11 +57,12 @@ def generate_social_posts(
     brand: BrandProfile,
     blog: BlogInput,
     model_name: str | None = None,
+    brand_context: BrandContext | None = None,
 ) -> GeneratedPostsResponse:
     """Send brand profile and blog content to Gemini and return 10 validated social posts."""
     client = get_genai_client()
     model = model_name or get_gemini_model()
-    user_prompt = build_generation_prompt(brand, blog)
+    user_prompt = build_generation_prompt(brand, blog, brand_context=brand_context)
 
     response = client.models.generate_content(
         model=model,
@@ -90,12 +92,18 @@ def regenerate_social_post(
     current_post: SocialPost,
     instruction: str | None = None,
     model_name: str | None = None,
+    brand_context: BrandContext | None = None,
 ) -> SocialPost:
     """Regenerate a single social media post for the requested platform."""
     client = get_genai_client()
     model = model_name or get_gemini_model()
     user_prompt = build_regeneration_prompt(
-        brand, blog, platform, current_post, instruction
+        brand,
+        blog,
+        platform,
+        current_post,
+        instruction,
+        brand_context=brand_context,
     )
 
     response = client.models.generate_content(
