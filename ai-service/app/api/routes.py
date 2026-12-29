@@ -112,8 +112,10 @@ def verify_internal_key(
             detail="AI service internal key is not configured.",
         )
 
+# nn!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
     if not x_internal_key or not hmac.compare_digest(x_internal_key, expected_key):
         raise HTTPException(status_code=401, detail="Unauthorized")
+# nn!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
 
 def _is_timeout_error(exc: Exception) -> bool:

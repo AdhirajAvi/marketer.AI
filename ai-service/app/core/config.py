@@ -22,7 +22,7 @@ def get_gemini_api_key() -> str:
 
 def get_gemini_model() -> str:
     """Return the configured Gemini model name."""
-    return os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+    return os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 
 def get_genai_client() -> genai.Client:

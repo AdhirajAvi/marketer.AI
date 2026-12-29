@@ -22,8 +22,8 @@ The system is split into three separate services: a **React frontend**, a **Node
 | Phase 2 — `frontend/` auth, dashboard, brand & campaign forms | **Built** | React 19 + Vite + Tailwind CSS v4 + React Router + Axios |
 | Phase 3 — FastAPI HTTP endpoints (`/health`, `/generate-content`, `/regenerate-post`) | **Built** | Protected by `X-Internal-Key` header |
 | Phase 3 — Backend generation, post editing, single-post regeneration | **Built** | Atomic locks, rollback on failure, error mapping (`502`/`503`/`504`) |
-| Phase 3 — Frontend generation flow, platform tabs, `PostCard` | **Built** | Inline edit, regenerate (max 3), copy; Approve/Reject removed |
-| Phase 4 — RAG pipeline (Qdrant + embeddings + chunking) | **Planned** | Target design in [Section 16](#16-planned-designs-phases-46) |
+| Phase 3 — Frontend generation flow, platform tabs, `PostCard` | **Built** | Inline edit, regenerate (max 3), copy, Approve/Reject (restored in `adb278a`) |
+| Phase 4 — RAG pipeline (Qdrant + embeddings + chunking + Node sync) | **Built** | Collection `brand_voice`; `brand_guideline`, `previous_post`, `approved_post`; `brandId`-only filter (no `userId` in Python/Qdrant) |
 | Phase 5 — LangGraph workflow (planner, generator, evaluator, refiner) | **Planned** | Target design in [Section 16](#16-planned-designs-phases-46) |
 | Phase 6 — LangSmith tracing, Docker Compose, cloud deployment | **Planned** | Target design in [Section 16](#16-planned-designs-phases-46) |
 
@@ -739,29 +739,55 @@ main.jsx (BrowserRouter -> AuthProvider)
 
 ## 16. Planned Designs (Phases 4–6)
 
-> Everything in this section is **Planned** and **not yet implemented** in this repository.
+> Phase 4 (`16.1`) is **Built**. Phases 5 and 6 below remain **Planned** and are not yet implemented in this repository.
 
-### 16.1 RAG Ingestion & Retrieval Pipeline *(Planned — Phase 4)*
+### 16.1 RAG Ingestion & Retrieval Pipeline *(Built — Phase 4)*
 
-Goal: ground generated posts in each brand's real writing samples (`brand.previousPosts`) and detailed `brand.guidelines` using **Qdrant** and embeddings via **LangChain**.
+Goal: ground generated posts in each brand's real writing samples (`brand.previousPosts`), approved generated posts (`GeneratedPost` with `status: "approved"`), and `brand.guidelines` using **Qdrant** and **Gemini embeddings** via LangChain.
 
 ```text
-Ingestion (on brand create/update — Planned):
-  Node sends brandId + guidelines + previousPosts
-    -> FastAPI chunks text (e.g., by post / paragraph)
-    -> Generates embeddings
-    -> Upserts vectors into Qdrant collection `brand_knowledge`
-       with payload: { userId, brandId, sourceType, platform?, chunkIndex }
+Ingestion:
+  Brand create / update (guidelines or previousPosts changed)
+    -> POST /ingest-brand-data (X-Internal-Key)
+    -> FastAPI chunks guidelines with RecursiveCharacterTextSplitter (CHUNK_SIZE=1000, CHUNK_OVERLAP=200)
+       and keeps each previous post as 1 chunk unless longer than CHUNK_SIZE
+    -> Deletes existing brand_guideline + previous_post points for that brandId ONLY (preserves approved_post)
+    -> Adds new chunks into Qdrant collection `brand_voice`
+       with metadata under `metadata.*`: { brandId, documentType, platform?, chunkIndex }
 
-Retrieval (during generation — Planned):
-  Blog summary / query
-    -> Embed query
-    -> Qdrant similarity search WITH MANDATORY FILTER:
-       must match BOTH `userId` AND `brandId`
-    -> Top-k chunks injected into prompt context
+Approved Post Indexing:
+  Approve / edit approved post
+    -> POST /index-approved-post (X-Internal-Key)
+    -> Deletes existing approved_post point matching (brandId, postId), adds 1 fresh chunk
+       with metadata under `metadata.*`: { brandId, documentType: "approved_post", platform, campaignId, postId }
+
+Scoped Deletes:
+  DELETE /brand-data/{brandId}[?postId=... | ?campaignId=...] (X-Internal-Key)
+    -> postId: deletes only that approved_post point (on reject/pending/regenerate of approved post)
+    -> campaignId: deletes only that campaign's approved_post points (on campaign delete)
+    -> neither: deletes ALL points for that brandId (on brand delete)
+
+Retrieval (during /generate-content and /regenerate-post):
+  Query = blog title + first ~1500 chars of blog body
+    -> Plain similarity_search() via QdrantVectorStore WITH MANDATORY metadata.brandId filter
+    -> Guidelines: top RAG_TOP_K_GUIDELINES (default 3), documentType="brand_guideline"
+    -> Examples: per platform, top RAG_TOP_K_POSTS (default 3), documentType in ["previous_post", "approved_post"]
+    -> Empty brand / missing collection -> omits `=== BRAND CONTEXT (retrieved) ===` silently
+    -> Qdrant or embedding failure at generation -> HTTP 502 (safe message, no content in logs)
+    -> Qdrant or embedding failure on brand/post/campaign sync -> MongoDB change still saved, warning logged
 ```
 
-**Security constraint (Planned):** Qdrant queries **must** always include the `{ userId, brandId }` metadata filter so one brand or user can never retrieve another's writing samples. *(Note: this will require deciding how Node passes a scoped identifier or opaque namespace key to FastAPI without violating the current rule that Python never receives raw `userId`.)*
+**Security boundary:** There is **no `userId`** anywhere in Python or Qdrant. Node authenticates the user via JWT, loads the authorized `Brand` document from MongoDB, and sends only `String(brand._id)` over `X-Internal-Key`. One helper (`build_brand_filter()` in `ai-service/app/rag/vector_store.py`) constructs every Qdrant filter and always requires a non-empty `brandId`.
+
+**Health endpoint:** `GET /health` remains public and always returns HTTP `200` with `status`, `model`, and `qdrant` (`"ok"` or `"unavailable"`, 2s timeout, never calls embeddings).
+
+**Modules added in Phase 4:**
+- `ai-service/app/rag/embeddings.py` — `GoogleGenerativeAIEmbeddings` factory (`task_type`: `retrieval_document` / `retrieval_query`)
+- `ai-service/app/rag/vector_store.py` — `get_qdrant_client()`, `is_qdrant_reachable()`, `build_brand_filter()`, `ensure_collection()`
+- `ai-service/app/rag/ingestion.py` — `build_brand_documents()`, `ingest_brand_data()`, `delete_brand_data()`
+- `ai-service/app/rag/approved_posts.py` — `index_approved_post()`
+- `ai-service/app/rag/retrieval.py` — `retrieve_brand_context()`
+- `ai-service/app/schemas/rag.py` — `PreviousPostInput`, `IngestRequest`/`Response`, `DeleteBrandDataQuery`/`Response`, `IndexApprovedPostRequest`/`Response`, `BrandContext`
 
 ### 16.2 LangGraph Workflow *(Planned — Phase 5)*
 
@@ -834,6 +860,14 @@ No secret values are stored or listed here. Sources: `.env.example` files, `back
 | `GEMINI_API_KEY` | **Yes** (for generation) | Google GenAI API key |
 | `GEMINI_MODEL` | No (code default `gemini-3.8-flash`) | Gemini model name (single source of truth in `config.py`) |
 | `AI_SERVICE_KEY` | **Yes** (for HTTP endpoints) | Shared secret matched against `X-Internal-Key` |
+| `QDRANT_URL` | No (default `http://localhost:6333`) | Qdrant server URL |
+| `QDRANT_API_KEY` | No (default empty / `None`) | Optional Qdrant API key |
+| `QDRANT_COLLECTION` | No (default `brand_voice`) | Shared Qdrant collection name |
+| `EMBEDDING_MODEL` | No (default `gemini-embedding-2-preview`) | Embedding model name |
+| `CHUNK_SIZE` | No (default `1000`) | Text splitter chunk size (characters) |
+| `CHUNK_OVERLAP` | No (default `200`) | Text splitter overlap (`< CHUNK_SIZE`) |
+| `RAG_TOP_K_POSTS` | No (default `3`) | Max example posts retrieved per platform |
+| `RAG_TOP_K_GUIDELINES` | No (default `3`) | Max guideline chunks retrieved |
 
 ### `frontend/` (`frontend/.env.example`, `frontend/src/api/axios.js`)
 
@@ -903,18 +937,18 @@ cd ai-service
 
 1. **Expired token on `/` triggers hard redirect to `/login`** (`frontend/src/api/axios.js:31-36`): If a user has a stale JWT in `localStorage` and opens `/`, `AuthContext` calls `/auth/me`, receives `401`, and the Axios interceptor runs `window.location.href = "/login"` instead of silently clearing the token and staying on `/`.
 2. **`avoidWordViolations` not shown in UI**: FastAPI returns `avoidWordViolations` (`routes.py:36-38,59-61`), and Node forwards it (`campaignController.js:169-171`, `postController.js:161-163`), but `CampaignCreate.jsx:64`, `CampaignDetail.jsx:59`, and `PostCard.jsx:83` discard the response body and refetch from MongoDB.
-3. **`brand.previousPosts` not sent to AI service yet**: Collected in `BrandForm.jsx:233-282` and stored in MongoDB (`Brand.js:87-90`), but omitted by `mapBrandToAiPayload()` (`generationService.js:3-15`). Reserved for Phase 4 RAG.
-4. **`GeneratedPost.evaluation` unused**: Exists in `GeneratedPost.js:56-59` (`default: {}`), reserved for Phase 5 LangGraph evaluator.
+3. **Stale `brand.previousPosts` note resolved in Phase 4**: `brand.previousPosts` and `brand.guidelines` are now ingested into Qdrant via `POST /ingest-brand-data` (`backend/src/services/generationService.js`).
+4. **`GeneratedPost.evaluation` unused**: Exists in `GeneratedPost.js` (`default: {}`), reserved for Phase 5 LangGraph evaluator.
 5. **Stale `postman/` references in `backend/README.md`** (`backend/README.md:24-26,128-132`): The `backend/postman/` folder was deleted, but the README still documents it.
-6. **Stale default model in `ai-service/.env.example`**: Line 2 sets `GEMINI_MODEL=gemini-2.5-flash`, while `ai-service/app/core/config.py:25` defaults to `"gemini-3.8-flash"`.
+6. **`GEMINI_MODEL` default aligned**: Both `ai-service/app/core/config.py` and `ai-service/.env.example` now use `gemini-3.8-flash`.
 7. **`regeneratePost` Mongoose `ValidationError` maps to `400` instead of `502`**: In `campaignController.js:184-186`, a Mongoose `ValidationError` on `insertMany` is converted to `ApiError(502, ...)`. In `postController.js:141-176`, the catch rolls back the lock and count and rethrows, so `errorHandler.js:24-31` returns `400 Validation failed` instead of `502`.
 8. **`authLimiter` also wraps `GET /api/auth/me`**: Mounted on `/api/auth` (`app.js:63`), so normal session-restore refreshes count against the 20 requests / 15 min auth brute-force limit.
 
-### Discrepancies Between Design Summary and Code
+### Discrepancies Resolved in Phase 4
 
-| Topic | Summary / Expected | Actual Code |
+| Topic | Previous Doc | Current Code (Verified) |
 | --- | --- | --- |
-| **`GEMINI_MODEL` default** | `gemini-3.8-flash` | `config.py:25` defaults to `gemini-3.8-flash`, **but** `ai-service/.env.example:2` still has `gemini-2.5-flash`. |
-| **Post `status` / Approve-Reject** | Earlier Phase 3 docs mentioned `pending`/`approved`/`rejected` | Removed from `GeneratedPost.js`, `postValidators.js`, `postRoutes.js`, `postController.js`, `campaignController.js`, `PostCard.jsx`, and `frontend/README.md`. |
-| **RAG `userId` isolation vs "Python never receives `userId`"** | Planned Phase 4 requires filtering Qdrant by `userId` + `brandId`, while current rule says Python never receives `userId` | Currently true (`generationService.js` never sends `userId`). Phase 4 will need a decision on how to pass an opaque owner key or filter by a unique `brandId` mapped securely in Node. |
-| **Stop 2B cleanup** | Previously suspected missing | Confirmed **applied** (`generationService.js` exists; `campaignController.js` uses `.sort({ createdAt: 1, _id: 1 })`). |
+| **`GEMINI_MODEL` default** | `.env.example` had `gemini-2.5-flash` | Aligned to `gemini-3.8-flash` in both `config.py` and `.env.example`. |
+| **Post `status` / Approve-Reject** | Said removed | Restored in commit `adb278a` (`pending`, `approved`, `rejected`). |
+| **Qdrant collection & `userId`** | Planned `brand_knowledge` with `userId` | Built as `brand_voice` with `brandId` ONLY (no `userId` anywhere in Python or Qdrant). |
+| **Un-approve UI** | Not mentioned | Backend supports `pending`, `approved`, `rejected`; `PostCard.jsx` currently renders Approve/Reject buttons only (un-approve UI deferred past Phase 4). |
