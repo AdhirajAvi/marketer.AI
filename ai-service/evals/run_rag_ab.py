@@ -41,7 +41,19 @@ from app.schemas.rag import BrandContext, PreviousPostInput
 from app.services.generation_service import find_avoid_word_violations, generate_social_posts
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results" / "rag-ab"
+THIN_RESULTS_DIR = Path(__file__).resolve().parent / "results" / "rag-ab-thin"
 PLATFORMS: list[Platform] = list(REQUIRED_PLATFORM_COUNTS.keys())
+
+
+def _make_thin_profile(profile: BrandProfile) -> BrandProfile:
+    """Return a copy of the profile with written voice fields stripped."""
+    return profile.model_copy(
+        update={
+            "tone": [],
+            "writing_style": "Not specified",
+            "guidelines": "",
+        }
+    )
 
 EVAL_BRANDS: list[dict[str, Any]] = [
     {
@@ -414,9 +426,15 @@ def main() -> None:
         action="store_true",
         help="Make exactly 1 no-context call (eval-brand-a, blog 1, condition A) with no Qdrant calls.",
     )
+    parser.add_argument(
+        "--thin-profile",
+        action="store_true",
+        help="Strip tone, writing_style, and guidelines from the generator prompt for both A and B; write to evals/results/rag-ab-thin/.",
+    )
     args = parser.parse_args()
 
     collection = get_qdrant_collection()
+    results_dir = THIN_RESULTS_DIR if args.thin_profile else RESULTS_DIR
 
     if args.smoke:
         print("=== STOP 8 SMOKE CALL COUNTS ===")
@@ -427,8 +445,13 @@ def main() -> None:
             print("Dry run only: pass --yes to execute the smoke call.")
             return
         try:
+            smoke_brand = (
+                _make_thin_profile(EVAL_BRANDS[0]["profile"])
+                if args.thin_profile
+                else EVAL_BRANDS[0]["profile"]
+            )
             result = _run_generation_with_policy(
-                brand=EVAL_BRANDS[0]["profile"],
+                brand=smoke_brand,
                 blog=EVAL_BLOGS[0],
                 brand_context=None,
             )
@@ -451,7 +474,7 @@ def main() -> None:
                 for run_num in (1, 2):
                     total_runs += 1
                     label = _run_label(bid, blog_idx, condition, run_num)
-                    if not args.fresh and _load_existing_run(RESULTS_DIR / f"{label}.json") is not None:
+                    if not args.fresh and _load_existing_run(results_dir / f"{label}.json") is not None:
                         skipped_labels.add(label)
                     else:
                         retrieval_pairs_needed.add((b_idx, blog_idx))
@@ -474,6 +497,8 @@ def main() -> None:
     )
     print("Model:", get_gemini_model())
     print("Collection:", collection)
+    print("Thin profile:", args.thin_profile)
+    print("Results dir:", results_dir)
 
     if not args.yes:
         print("Dry run only: pass --yes to execute live API calls.")
@@ -482,11 +507,15 @@ def main() -> None:
     if not is_qdrant_reachable(timeout=3):
         raise SystemExit("Qdrant is not reachable on http://localhost:6333. Start it first.")
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    results_dir.mkdir(parents=True, exist_ok=True)
     client = get_qdrant_client(timeout=15)
 
     # Assert Experiment A prompt equals empty-context prompt byte-for-byte
-    sample_b = EVAL_BRANDS[0]["profile"]
+    sample_b = (
+        _make_thin_profile(EVAL_BRANDS[0]["profile"])
+        if args.thin_profile
+        else EVAL_BRANDS[0]["profile"]
+    )
     sample_blog = EVAL_BLOGS[0]
     assert build_generation_prompt(sample_b, sample_blog, brand_context=None) == build_generation_prompt(
         sample_b, sample_blog, brand_context=BrandContext()
@@ -541,6 +570,7 @@ def main() -> None:
                 break
             bid = item["brand_id"]
             profile = item["profile"]
+            gen_profile = _make_thin_profile(profile) if args.thin_profile else profile
 
             for blog_idx, blog in enumerate(EVAL_BLOGS):
                 if circuit_breaker_tripped:
@@ -597,7 +627,7 @@ def main() -> None:
                         break
                     for run_num in (1, 2):
                         label = _run_label(bid, blog_idx, condition, run_num)
-                        run_path = RESULTS_DIR / f"{label}.json"
+                        run_path = results_dir / f"{label}.json"
 
                         if not args.fresh:
                             cached = _load_existing_run(run_path)
@@ -622,7 +652,7 @@ def main() -> None:
                         calls_made += 1
                         try:
                             result = _run_generation_with_policy(
-                                brand=profile,
+                                brand=gen_profile,
                                 blog=blog,
                                 brand_context=use_ctx,
                             )
@@ -767,6 +797,8 @@ def main() -> None:
 
     summary_payload = {
         "sample_size": "2 synthetic brands (12 previous + 2 approved posts each), 2 blogs, 2 runs per condition (16 generations attempted)",
+        "thin_profile": args.thin_profile,
+        "results_dir": str(results_dir),
         "circuit_breaker_tripped": circuit_breaker_tripped,
         "initial_eval_point_counts": initial_counts,
         "averages": {"A_no_context": avg_a, "B_rag": avg_b},
@@ -785,7 +817,7 @@ def main() -> None:
         ],
     }
 
-    (RESULTS_DIR / "stats.json").write_text(
+    (results_dir / "stats.json").write_text(
         json.dumps(summary_payload, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
@@ -820,7 +852,7 @@ def main() -> None:
         "",
         f"```json\n{json.dumps(final_counts, indent=2)}\n```",
     ]
-    (RESULTS_DIR / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+    (results_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
     print("=== DONE ===")
     print(
         json.dumps(
