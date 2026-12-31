@@ -233,8 +233,6 @@ node backend/scripts/qdrant-failure-test.mjs
 - **Small synthetic evaluation:** 2 brands and 8 runs per condition catch regressions and show direction, not statistical proof.
 - **No Qdrant re-sync after outage:** If Qdrant is down during ingest/approve/delete, MongoDB succeeds and vectors are not automatically re-synced later.
 - **JWT in `localStorage`:** Simple for learning, but readable by JS (XSS risk). Production apps should move to `HttpOnly`, `Secure`, `SameSite` cookies.
-- **Eval run metadata:** Run JSONs do not store the generator model name or token usage.
-- **Smoke test cleanup:** There is no `DELETE /api/auth/me` route, so throwaway test users created by `api-smoke-test.mjs` remain in MongoDB (their brands and campaigns are removed).
 
 ## Future Work
 
