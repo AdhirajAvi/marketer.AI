@@ -231,16 +231,13 @@ node backend/scripts/qdrant-failure-test.mjs
 ## Known Limitations
 
 - **Small synthetic evaluation:** 2 brands and 8 runs per condition catch regressions and show direction, not statistical proof.
-- **No human voice ratings:** `blind_human_sample.md` was generated in both result folders, but ratings were not completed; judge scores show ceiling effects.
 - **No Qdrant re-sync after outage:** If Qdrant is down during ingest/approve/delete, MongoDB succeeds and vectors are not automatically re-synced later.
 - **JWT in `localStorage`:** Simple for learning, but readable by JS (XSS risk). Production apps should move to `HttpOnly`, `Secure`, `SameSite` cookies.
-- **Model default mismatch:** `ai-service/app/core/config.py` defaults `GEMINI_MODEL` to `gemini-3.5-flash-lite`, while `ai-service/.env.example` sets `gemini-3.8-flash`.
 - **Eval run metadata:** Run JSONs do not store the generator model name or token usage.
 - **Smoke test cleanup:** There is no `DELETE /api/auth/me` route, so throwaway test users created by `api-smoke-test.mjs` remain in MongoDB (their brands and campaigns are removed).
 
 ## Future Work
 
 - **Langfuse** observability and tracing for generation, RAG retrieval, token usage, and latency.
-- Background retry / re-sync job for Qdrant after temporary outages.
 - `HttpOnly` cookie auth and `DELETE /api/auth/me`.
 - Larger real-world evaluation set with blind human ratings.
