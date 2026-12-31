@@ -1,4 +1,4 @@
-# BrandForge AI
+# marketer.AI
 
 Turn one blog post into 10 platform-specific social media posts tailored to a brand's voice.
 
